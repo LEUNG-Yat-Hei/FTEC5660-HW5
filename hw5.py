@@ -97,8 +97,82 @@ def improve(llm: Any, llm_creative: Any, learn: list[dict], check: list[dict],
         {"round": 1, "check_score": 71.0, "kept": True, "instructions": "..."}
     """
     ### YOUR CODE HERE
+    OPTIMIZER_SYSTEM = (
+        "You improve the written instructions of an equity-research analyst. "
+        "The analyst answers short numeric questions about annual-report tables. "
+        "A new version of the instructions is kept only if it agrees more often "
+        "with the desk's answers on a held-out check set. "
+        "Write general rules that capture the desk's house style (how it "
+        "interprets 'change', 'growth', 'share', etc.). Do not mention specific "
+        "companies, table values, or example numbers. Do not add any rounding "
+        "rule. Prefer rules that lead to exact formulas. "
+        "Return only the complete new instructions text, nothing else."
+    )
     history: list[dict] = []
-    return INITIAL_INSTRUCTIONS, history
+    best = INITIAL_INSTRUCTIONS
+    best_check, _ = score(llm, best, check)
+    history.append({
+        "round": 0,
+        "check_score": round(best_check, 2),
+        "kept": True,
+        "instructions": best,
+    })
+
+    no_improve_streak = 0
+    for round_num in range(1, max_rounds + 1):
+        if llm.calls() > MAX_CALLS - 200:
+            break
+        _, learn_rows = score(llm, best, learn)
+        wrong = [r for r in learn_rows if r["correct"] == 0]
+        if not wrong or best_check >= 98.0:
+            break
+        mistakes_block = "\n\n".join(mistake_text(row) for row in wrong)
+
+        user_prompt = (
+            f"CURRENT INSTRUCTIONS:\n{best}\n\n"
+            f"MISTAKES (analyst answer vs desk's correct answer):\n"
+            f"{mistakes_block}\n\n"
+            "Write improved instructions that fix the systematic errors. "
+            "Focus on general interpretation rules for the six question kinds "
+            "(change, growth, share, by how much, average, ratio). "
+            "The analyst will use an exact calculator, so describe the "
+            "desired computation clearly. Return only the new instructions."
+        )
+
+        new_instructions = ask(llm_creative, OPTIMIZER_SYSTEM, user_prompt).strip()
+        if not new_instructions:
+            no_improve_streak += 1
+            history.append({
+                "round": round_num,
+                "check_score": round(best_check, 2),
+                "kept": False,
+                "instructions": best,
+            })
+            if no_improve_streak >= 3:
+                break
+            continue
+
+        new_check, _ = score(llm, new_instructions, check)
+
+        kept = new_check > best_check + 0.5
+        if kept:
+            best = new_instructions
+            best_check = new_check
+            no_improve_streak = 0
+        else:
+            no_improve_streak += 1
+
+        history.append({
+            "round": round_num,
+            "check_score": round(new_check, 2),
+            "kept": kept,
+            "instructions": new_instructions,
+        })
+    
+        if no_improve_streak >= 3 or best_check >= 98.0:
+            break
+
+    return best, history
 
 
 # Everything below is provided. No edits are needed.

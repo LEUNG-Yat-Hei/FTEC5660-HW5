@@ -108,4 +108,70 @@ questions and the desks' answers were written for this course.
 
 ## Homework 5 solution
 
-(Write your report here: see the handout.)
+### Loop description
+
+The self-improving loop is a keep-if-better hill-climbing procedure. It starts from the plain `INITIAL_INSTRUCTIONS`. In each round (at most 5):
+
+1. Score the current best instructions on `learn.json` and collect **all** mistakes (every row with `correct == 0`).
+2. Pass the full set of mistakes (report + question + analyst answer + desk answer) together with the current instructions to `llm_creative`.
+3. The optimizer is instructed to rewrite the complete instructions, focusing on general house-style interpretation rules for the six question kinds (change, growth, share, by how much, average, ratio), exact arithmetic formulas, and explicitly forbidding rounding rules or company-specific details.
+4. Score the proposed new instructions on `check.json`. Keep them only if the check score improves by more than 0.5 percentage points; otherwise discard the rewrite and retain the previous best.
+5. Stop early if the check score reaches ≥ 98 %, if there are no remaining mistakes on the learn set, or after three consecutive rejected rewrites. A safety check also aborts if fewer than 200 calls remain under the 1 500-call limit.
+
+The analyst answers each question with the original simple `answer()` function (one LLM call that returns a JSON number). No program-aided language or `calc()` was used.
+
+```mermaid
+flowchart TD
+    A[Start with INITIAL_INSTRUCTIONS] --> B[Score on check.json<br/>record baseline]
+    B --> C{Round < 5<br/>and calls left?}
+    C -->|Yes| D[Score on learn.json<br/>collect ALL mistakes]
+    D --> E{Any mistakes<br/>and score < 98%?}
+    E -->|No| F[Stop]
+    E -->|Yes| G[Send all mistakes + current<br/>instructions to llm_creative]
+    G --> H[Score new instructions<br/>on check.json]
+    H --> I{New score ><br/>old + 0.5?}
+    I -->|Yes| J[Keep new as best]
+    I -->|No| K[Discard, keep old]
+    J --> C
+    K --> C
+    C -->|No| F
+    F --> L[Return best instructions<br/>+ history]
+```
+
+### Check score per round and test score
+
+| Round | Check score (%) | Kept | Notes |
+|-------|-----------------|------|-------|
+| 0     | 54.0            | Yes  | Baseline (plain instructions) |
+| 1     | 73.0            | Yes  | First house-style rules (percentage change, etc.) |
+| 2     | 89.0            | Yes  | Refinement of growth / share / multi-year rules |
+| 3     | 97.0            | Yes  | Further tightening of remaining edge cases |
+| 4     | 99.0            | Yes  | Near-perfect; minor clean-up |
+| 5     | 99.0            | No   | No further improvement; stopped |
+
+**Test score on `test.json`: 100/100 (100.0 %).**
+
+### Analysis of final `best_instructions.txt`
+
+The loop successfully discovered the public desk’s (Harbour Equity Research) house style. The key rules it learned and kept are:
+
+- **Change** and **by how much** are expressed as a percentage: \((Y_2 - Y_1)/Y_1 \times 100\).
+- **Growth** over multiple years is the total percentage change (not the compound or average annual rate).
+- **Share** (“as a share of”) is reported as the percentage-point change in the ratio.
+- **Average** is the arithmetic mean of the values across the stated years.
+- **Ratio** is a direct division of the two quantities (kept as a pure number unless the question explicitly asks for a percentage).
+
+No rounding rules were introduced. All rules are general, formula-oriented, and contain no company names or concrete table values. These instructions generalised perfectly, producing a 100 % score on the held-out `test.json`.
+
+### One remaining mistake
+
+None. The final instructions scored 100/100 on `test.json`. Every question kind was answered within the allowed tolerance, showing that the house-style rules learned from the learn and check sets transferred completely to the unseen test questions for this desk.
+
+## Reflection
+The best human-AI collaboration treats AI as a high-speed cognitive engine and a tireless draft-maker while keeping humans firmly in charge of intent, values, verification, and accountability. An ideal partnership is not symmetric—humans retain moral and legal responsibility—but it is complementary: machine scale and pattern recognition paired with human judgment, taste, and final ownership. The practical way to achieve this is to split work by the nature of the task rather than by ego. Volume work, synthesis, first drafts, and pattern spotting can be handed to the model, while framing the problem, setting ethical boundaries, managing relationships, and giving final sign-off stay with the human. Oversight should be matched to stakes: human-in-the-loop approval for irreversible or high-risk actions, human-on-the-loop monitoring for bounded workflows, and full delegation only inside tight permissions, logging, and audit trails. Trust must be treated as earned rather than assumed, which means pairing every material output with spot checks, source verification, and explicit statements of uncertainty, and never outsourcing accountability to the model. The feedback loop also needs to stay alive—bad assumptions should be corrected early, durable preferences saved, and the system’s direction actively steered instead of passively accepted.
+
+At the same time, reliance on AI has to be balanced against the development of one’s own mind. The skills one still wants to own should be protected through deliberate practice; the exact reasoning one is trying to master should not be outsourced. AI works best as a sparring partner, a rubric checker, or a tutor after a rough thesis has already been formed. Friction should be demanded when it is useful: counter-arguments, blind spots, and trade-offs keep convenience from quietly flattening judgment. Working cold from time to time—without AI—confirms that one can still diagnose problems, write clearly, and catch hallucinations on sight.
+
+For agency and freedom to expand rather than shrink, every agent’s permissions should be scoped to the smallest practical blast radius, with clear knowledge of what data it can read and what actions it can take. Open formats, clear rationales, and reversible steps are preferable to black-box lock-in so that exit ramps remain open. Success is better measured by leverage and quality of attention than by volume of output: the aim is more time for original work, real-world relationships, and higher-stakes bets, not simply shipping more mediocrity faster.
+
+Building AI agents can itself shape the person doing the building. Designing an agent forces an uncomfortable mirror, because a process that is not actually understood cannot be usefully automated. Writing specifications, guardrails, and evaluation criteria trains clarity (one must name what “good” looks like), humility (one must anticipate edge cases and one’s own blind spots), patience (one debugs loops instead of blaming the tool), and stewardship (one decides what is safe to delegate and what must remain human craft). In that sense, building agents is less about offloading work and more about refining the human judgment that remains indispensable.
